@@ -203,7 +203,16 @@ The sequence for one incident, a stuck worker:
 
 ## 6. What was tested and what was not
 
-This section is deliberately specific, because the repository's own testing records are.
+This section is deliberately specific, because the repository's own testing records are. Four levels of assurance are kept apart, and a component can sit at a different level from the one next to it.
+
+| Level | Meaning | Components at this level |
+|---|---|---|
+| Implemented in Git | The configuration exists in the repository | All of them |
+| Verified in CI | A passing GitHub Actions check validates it statically or with unit tests | Application metrics, Nginx metrics block, Prometheus config and rules, Alertmanager config, dashboard JSON and queries, Helm and Argo CD manifests |
+| Verified at run time on Kind or Docker | A person ran it and recorded the result | Prometheus and kube-state-metrics (Kind, under Argo CD). Grafana and Alertmanager (Docker only) |
+| Verified against the real service | The real external system received the result | Nothing. Real Slack delivery has not been verified |
+
+The AWS deployment is not part of this evidence. The Prometheus stack was never deployed on AWS. The metrics endpoints are in the images that ran there, but nothing scraped them, and the successful AWS deployment logs say nothing about observability.
 
 | Component | Test | Result |
 |---|---|---|
@@ -219,7 +228,7 @@ This section is deliberately specific, because the repository's own testing reco
 
 **Not verified, according to the repository:**
 
-- Delivery to a real Slack workspace. The documentation says no webhook was available and gives a test procedure. If I have since tested it, that result is not in the repository.
+- Delivery to a real Slack workspace. The repository says no webhook was available and gives a test procedure. I have no evidence of a notification arriving in a real workspace, so this stays **not verified**.
 - Alertmanager and Grafana running in Kubernetes under Argo CD. The Docker tests used the same rendered configuration and Kubernetes-equivalent DNS names, but not a cluster.
 - The seven Kubernetes dashboard panels with real kube-state-metrics data in Grafana. The alert rules that use kube-state-metrics are covered by `promtool` unit tests with synthetic series.
 - Prometheus behavior at the 7-day or size retention limit.

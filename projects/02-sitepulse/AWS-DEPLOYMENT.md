@@ -6,10 +6,32 @@ Sources: [`infra/terraform`](https://github.com/ananthu-sunil/sitepulse/tree/mai
 
 > **Lifecycle.** The AWS infrastructure was used to deploy and verify SitePulse. The infrastructure was subsequently shut down to avoid ongoing costs. Terraform configuration and deployment documentation are retained to support future recreation.
 >
-> Nothing in this document describes a running environment. Account IDs, instance IDs, IP addresses, the database endpoint and all credentials are deliberately omitted.
+> Nothing in this document describes a running environment. The deployed endpoint is no longer active, and the dashboard is not accessible. Account IDs, instance IDs, IP addresses, the database endpoint and all credentials are deliberately omitted.
+
+## Verification record
+
+The deployment was run on real AWS resources. The evidence for each stage differs, so the stages are listed separately. Evidence comes from the GitHub Actions history of `ecr-publish.yml` (inspected 20 December 2026) and from my own account where GitHub has no record.
+
+| Stage | Status | Evidence |
+|---|---|---|
+| Infrastructure provisioning | Verified manually | Terraform was applied by hand, and GitHub has no record of the apply. The deploy jobs from 12 December 2026 onward reached the Terraform-created instance through the Terraform-created deployment role and SSM document, which shows those resources existed. |
+| Image publishing | Verified in CI | The `publish` job pushed SHA-tagged `server`, `worker` and `client` images to ECR on every successful run on `main` (at least 17). The last was `ca5ce69` on 20 December 2026. |
+| Automated deployment | Verified in CI | The `deploy` job succeeded in 13 runs, first on 12 December 2026 and last for `ca5ce69` on 20 December 2026. In that run the job log shows the OIDC role assumed, one SSM command sent, and the SSM status `Success` with exit code 0. The whole deployment took 44 seconds. |
+| Application startup | Verified in CI | The same log shows the host script pulling the images, running the database migration against RDS, starting the containers, and `passed the readiness check` for `GET /api/ready` through Nginx on port 8080 on the instance. |
+| Browser dashboard check | Verified manually | I opened the deployed dashboard for release `ca5ce69` in a browser on port 8080. No screenshot or log of this exists, so it rests on my account. |
+
+Limits of this evidence:
+
+- The readiness check runs on the instance itself. It shows the stack was healthy from the inside. Only the browser check shows the dashboard was reachable from outside, and that check is not independently recorded.
+- Neither the Terraform apply nor the later shutdown appears in GitHub.
+- No evidence was inspected for CloudWatch log delivery, alarms or the dashboard, so those remain implemented but not runtime-verified.
+- The log does not show the options in the database URL (`sslmode`, `uselibpqcompat`). The application did connect to RDS, because migrations ran and readiness passed. Certificate verification is still not enabled ([section 5](#5-rds-postgresql)).
+
+Argo CD played no part in any of this. AWS deployments are driven only by GitHub Actions and SSM.
 
 ## Contents
 
+0. [Verification record](#verification-record)
 1. [What is created, and by what](#1-what-is-created-and-by-what)
 2. [Terraform structure and state](#2-terraform-structure-and-state)
 3. [VPC and networking](#3-vpc-and-networking)
@@ -188,7 +210,7 @@ Steps 1 to 7 do not modify running containers. If step 8 or 9 fails, the script 
 
 To roll back, deploy the previous known-good SHA after checking that its code works with the current schema, because migrations are not undone.
 
-The deployment scripts are tested without AWS. The test harness runs them in a throwaway Debian container against fake `aws`, `docker` and `curl` binaries, including a case where `/run` is not tmpfs. The repository states these tests do not replace a test on a real instance with real SSM, KMS, ECR and a reboot.
+The deployment scripts are tested without AWS. The test harness runs them in a throwaway Debian container against fake `aws`, `docker` and `curl` binaries, including a case where `/run` is not tmpfs. The repository says these tests do not replace a test on a real instance. That has since been done for deployments: the script ran on the real instance in 13 successful automated deployments, with real SSM, Parameter Store and ECR (see the [verification record](#verification-record)). What no evidence covers is the reboot path, where `sitepulse-database-secret.service` rebuilds the secret file before Docker starts.
 
 ## 9. Health verification
 
@@ -206,6 +228,8 @@ Invoke-RestMethod "http://${ip}:8080/api/ready"       # status: ready (database 
 
 If these time out, the caller's address is missing from `allowed_app_cidrs`.
 
+**What was actually observed.** Layer 2 passed in the logged deployment of `ca5ce69`. Layer 3 as written (the two `Invoke-RestMethod` calls) has no record. What I did record is opening the dashboard in a browser on port 8080, which confirms external reachability and that the frontend loaded. It does not separately record the `/api/health` response. Layer 1 is implied by the same run, because the client container starts only after the server is healthy and the deployment went on to pass layer 2. None of this can be repeated now, because the infrastructure is shut down.
+
 ## 10. CloudWatch logs and alarms
 
 Defined in `observability.tf`.
@@ -214,6 +238,8 @@ Defined in `observability.tf`.
 - **Alarms.** EC2 CPU above 80 % (3 of 3 five-minute periods), EC2 status check failed, RDS CPU above 80 %, RDS free storage below 2 GiB. All notify an SNS topic, which has an email subscription if `alert_email` is set. The subscription must be confirmed or nothing is delivered.
 - **Topic policy.** Only `cloudwatch.amazonaws.com` may publish, and only for this account and these alarm names.
 - **Dashboard.** `sitepulse-production-overview` shows EC2 and RDS metrics with alarm thresholds.
+
+Runtime status: implemented in Terraform and checked by offline tests. No log, alarm or dashboard observation from the running environment was inspected, so this is not runtime-verified.
 
 Not covered: EC2 memory and disk usage need the CloudWatch Agent, which was not installed. The Prometheus application metrics are not collected on AWS.
 
@@ -236,6 +262,8 @@ The repository's own warning applies: merging to `main` starts a real deployment
 ## 12. Lifecycle, shutdown and recreation
 
 **The AWS infrastructure was used to deploy and verify SitePulse. The infrastructure was subsequently shut down to avoid ongoing costs. Terraform configuration and deployment documentation are retained to support future recreation.**
+
+The last release deployed was `ca5ce69` on 20 December 2026. After the shutdown the endpoint on port 8080 is no longer active. The shutdown itself is not visible in GitHub: no later `ecr-publish.yml` run exists, so no deploy job has failed against a terminated instance, and the shutdown rests on my account. This documentation has no record of which runbook steps were carried out, such as the post-shutdown review of leftover resources, so it does not claim they were all completed.
 
 The repository contains a shutdown and reactivation runbook, [`infra/terraform/shutdown-procedure.md`](https://github.com/ananthu-sunil/sitepulse/blob/main/infra/terraform/shutdown-procedure.md). Its design is the useful part:
 
