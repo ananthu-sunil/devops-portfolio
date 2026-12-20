@@ -11,7 +11,21 @@ Rather than simply following tutorials, I focus on understanding the underlying 
 | # | Project | Status | Technologies |
 |---|---------|--------|--------------|
 | 01 | [AWS Containerized CI/CD Pipeline](projects/01-aws-containerized-cicd-pipeline/README.md) | Completed | GitHub Actions, Docker, Amazon ECR, Elastic Beanstalk, IAM |
+| 02 | [SitePulse: Website Health Monitoring Platform](projects/02-sitepulse/README.md) | Flagship project | AWS (EC2, RDS, ECR, IAM, SSM, CloudWatch), Terraform, Docker, GitHub Actions, Kubernetes, Helm, Argo CD, Prometheus, Grafana, Alertmanager |
 
+### Project 02: SitePulse
+
+SitePulse is a full-stack TypeScript application that monitors website availability and response time. I built it to work through the whole DevOps lifecycle on one real codebase:
+
+* **Application:** React and Vite frontend, Express API, a background scan worker with SSRF-safe scanning, and PostgreSQL.
+* **AWS deployment:** Terraform-provisioned VPC, EC2 and RDS, with GitHub Actions publishing images to Amazon ECR and deploying through AWS Systems Manager. Authentication uses GitHub OIDC, with no stored AWS keys. This environment was shut down after verification to avoid ongoing cost. The Terraform and runbooks are kept for recreation.
+* **Kubernetes deployment:** a local Kind cluster using Helm charts, with Argo CD (GitOps) managing the application and the observability stack under separate, restricted projects.
+* **Observability:** application metrics scraped by Prometheus, kube-state-metrics, a Git-provisioned Grafana dashboard, and Alertmanager routing alerts to Slack. This runs on the local cluster only.
+
+The two deployment paths are separate and are documented that way.
+
+* [SitePulse documentation](projects/02-sitepulse/README.md)
+* [SitePulse source repository](https://github.com/ananthu-sunil/sitepulse)
 
 > More projects will be added as I continue building and learning.
 
@@ -20,13 +34,25 @@ Rather than simply following tutorials, I focus on understanding the underlying 
 ## Repository Structure
 
 ```text
-projects/
-└── 01-aws-containerized-cicd-pipeline/
-    ├── README.md
-    └── images/
+devops-portfolio/
+├── README.md
+└── projects/
+    ├── 01-aws-containerized-cicd-pipeline/
+    │   ├── README.md
+    │   └── images/
+    └── 02-sitepulse/
+        ├── README.md                    Overview, stack, deployment paths, verification status
+        ├── ARCHITECTURE.md              Application, AWS, CI/CD, Kubernetes, observability diagrams
+        ├── IMPLEMENTATION.md            Monorepo, API, worker, Docker, Compose, migrations
+        ├── AWS-DEPLOYMENT.md            Terraform, network, IAM, OIDC, SSM, deployment, lifecycle
+        ├── KUBERNETES-GITOPS.md         Kind, Helm, Argo CD, sync behavior, precautions
+        ├── OBSERVABILITY.md             Metrics, Prometheus, Grafana, Alertmanager, Slack
+        ├── ENGINEERING-DECISIONS.md     Thirteen decisions and their trade-offs
+        ├── CHALLENGES-AND-LEARNINGS.md  Problems, root causes, fixes, known limitations
+        └── images/
 ```
 
-Each project includes:
+Project 01 includes:
 
 * Objective
 * Architecture
@@ -35,6 +61,8 @@ Each project includes:
 * Challenges
 * Key Learnings
 * Future Improvements
+
+Project 02 is documented across the eight files above, because of its scope. The overview in its README links to each one.
 
 ---
 
