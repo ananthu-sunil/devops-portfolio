@@ -31,7 +31,7 @@ SitePulse has two deployment paths. They share the same application and Dockerfi
 
 ## Project highlights
 
-Everything below exists in the repository. The [status table](#verification-status) says how each item was verified.
+Everything below exists in the repository. The [verification status table](#verification-status) says what was verified, and how, for each item.
 
 - **Full-stack TypeScript monorepo.** React 19 and Vite frontend, Express 5 API, background scan worker and a shared backend package, as npm workspaces.
 - **Containerized.** Multi-stage Dockerfiles for server, worker and client (Nginx). The server and worker run as a non-root user. Docker Compose runs the whole stack, with migrations as an explicit step.
@@ -44,7 +44,7 @@ Everything below exists in the repository. The [status table](#verification-stat
 - **GitOps with Argo CD.** Two Applications and two AppProjects, with automated sync, self-healing and pruning. The database volume is protected from pruning.
 - **Prometheus metrics.** Application metrics from the API and worker, plus Kubernetes object state from kube-state-metrics.
 - **Grafana dashboard in Git.** Datasource and dashboard are provisioned from files, not built in the UI.
-- **Alerting.** Ten Prometheus alert rules, unit-tested with `promtool`. Alertmanager groups, inhibits and routes them by severity to Slack.
+- **Alerting.** Ten Prometheus alert rules, unit-tested with `promtool`. Alertmanager is configured to group, inhibit and route them by severity to Slack. Routing was tested against a stand-in receiver, and delivery to a real Slack workspace is not verified.
 
 ## Architecture overview
 
@@ -138,20 +138,31 @@ Full walkthrough: [KUBERNETES-GITOPS.md](KUBERNETES-GITOPS.md) and [OBSERVABILIT
 
 ## Verification status
 
-Interviewers will ask what was actually run, so this table separates automated checks from manual verification. It is taken from the SitePulse repository's own documentation, and the "Confirm" rows are claims I still need to check against my own records.
+This table separates what was checked, how, and where the evidence is. Each row is one claim and is not combined with the others.
 
-| Area | Status | Basis |
+**Status terms.** *Verified in CI*: a passing GitHub Actions run. *Verified manually*: a human-run check, recorded in the SitePulse repository's documentation or confirmed by me, without a GitHub run behind it. *Implemented, runtime verification incomplete*: the configuration exists and is checked statically, but it was not shown working at run time. *Not verified*: no evidence of a successful run. *Not applicable*: the item does not exist on that path.
+
+Evidence was taken from the SitePulse repository and its GitHub Actions history (workflow `ecr-publish.yml`, 20 runs inspected, last checked 20 December 2026), and from the SitePulse documentation.
+
+| Area | Status | Evidence |
 |---|---|---|
-| Application tests, type checks, builds | Automated on every pull request | `ci.yml` |
-| Docker Compose end-to-end | Verified manually | SitePulse README, "Current Project Status" |
-| Helm chart on Kind | Verified manually | `infra/helm/sitepulse/README.md`, "Verified on Kind" |
-| Argo CD with the application chart | Verified on a throwaway Kind cluster, with the Application pointed at a test branch | `infra/argocd/README.md`, "What was tested" |
-| Prometheus and kube-state-metrics through Argo CD | Verified on a throwaway Kind cluster | same document |
-| Grafana and Alertmanager | Verified with Docker containers and Kubernetes-equivalent DNS names. A local HTTP server stood in for Slack | `infra/helm/observability/README.md`, "What was verified" |
-| Slack delivery to a real workspace | Not recorded as verified in the repository | same document. **Confirm.** |
-| Terraform | Offline validation and tests in CI. The core stack was applied to AWS | `terraform-ci.yml`, `infra/terraform/README.md` |
-| End-to-end automated deployment on AWS (OIDC, SSM, deploy job) | The repository documentation was written before this ran and says it had not been run. **Confirm** the successful run | `docs/automated-deployment.md` |
+| Application tests, type checks and builds | Verified in CI | `ci.yml` runs on every pull request. The `validate` job of `ecr-publish.yml` repeats tests against PostgreSQL 17, type checks, builds and three image builds on every push to `main`, and passed for the commit that was last deployed (`ca5ce69`). |
+| Docker Compose application verification | Verified manually | The SitePulse README records an end-to-end containerized run (migration, server, worker, client). No workflow covers a full Compose run. |
+| AWS infrastructure provisioning | Verified manually | Terraform was applied by hand. The apply itself is not logged in GitHub. Indirect evidence: from 12 December 2026 the deploy job assumed the Terraform-created deployment role and sent an SSM command to the Terraform-created instance, which ran successfully. |
+| ECR image publishing | Verified in CI | The `publish` job succeeded in at least 17 runs on `main`, pushing `server`, `worker` and `client` images tagged with the commit SHA through the OIDC publishing role. The last run (`ca5ce69`, 20 December 2026) succeeded. Two earlier runs on a feature branch failed while the OIDC role was being set up (October 2026). |
+| AWS deployment automation (OIDC, SSM Run Command, host script) | Verified in CI | The `deploy` job succeeded in 13 runs, from the first automated deployment on 12 December 2026 (`4e5d75a`) to `ca5ce69` on 20 December 2026. For `ca5ce69` the job log shows the OIDC role assumed, one SSM command submitted, image pull, database migration, container start and `SSM status: Success, exit code: 0`, in 44 seconds. |
+| Application health and readiness verification | Verified in CI | The deploy script's own check, `GET http://127.0.0.1:8080/api/ready` on the instance through Nginx, passed for `ca5ce69` ("passed the readiness check" in the log). This also shows the application reached the RDS database. It is an on-host check, not a request from outside. |
+| Frontend dashboard verification | Verified manually | I opened the deployed dashboard (release `ca5ce69`) in a browser on port 8080 after the deployment. No screenshot or log of this step exists in the repository or in GitHub. |
+| Kubernetes application deployment (Kind, Helm) | Verified manually | Install, upgrade, rollback and reinstall on Kind, recorded in `infra/helm/sitepulse/README.md`. CI lints and renders the chart and validates it against Kubernetes schemas (verified in CI). |
+| Argo CD GitOps reconciliation | Verified manually | Recorded on a throwaway Kind cluster with the Application pointed at a test branch: adoption, Git change, self-heal, failing migration, recovery. Argo CD tracking `main` itself was not tested. CI validates the manifests. |
+| Argo CD managing the AWS deployment | Not applicable | AWS uses GitHub Actions and SSM. Argo CD is used only on Kind. |
+| Prometheus and kube-state-metrics | Verified manually | Deployed through Argo CD on a throwaway Kind cluster: four targets up, no RBAC errors, data kept across a restart. CI checks the configuration with `promtool` and unit-tests the alert rules. |
+| Grafana dashboard | Implemented, runtime verification incomplete | CI validates the dashboard JSON and parses every query with a real Prometheus. At run time it was tested with Docker containers only: datasource and dashboard provisioned, 20 API and worker queries returned data. Not shown running in Kubernetes. The Kubernetes panels were not checked with real kube-state-metrics data. |
+| Alertmanager configuration | Implemented, runtime verification incomplete | CI checks it with `amtool`. At run time it was tested with Docker containers and a local HTTP server standing in for Slack: routing, grouping, inhibition, silences and failed delivery behaved as designed. Not shown running in Kubernetes under Argo CD. |
+| Real Slack notification delivery | Not verified | No evidence of a notification arriving in a real Slack workspace. The repository says no webhook was available when it was tested. |
+| CloudWatch logs and alarms on AWS | Implemented, runtime verification incomplete | Terraform tests validate the configuration offline. The deployment logs contain no CloudWatch check, and I have no recorded observation of log streams, alarms or the dashboard. |
 
+What the evidence does not establish: the Terraform apply and the browser check have no artifact in GitHub, and each rests on my own account. A successful `ecr-publish.yml` run does not show the application was reachable from outside the instance. That is covered only by the browser check.
 ## Source code
 
 | Item | Link |
@@ -167,7 +178,7 @@ Interviewers will ask what was actually run, so this table separates automated c
 
 SitePulse is a portfolio and learning project that I still maintain. Its repository history runs from July to December 2026.
 
-- **AWS:** The AWS infrastructure was used to deploy and verify SitePulse. The infrastructure was subsequently shut down to avoid ongoing costs. Terraform configuration and deployment documentation are retained to support future recreation. No SitePulse endpoint is currently running on AWS.
+- **AWS:** The AWS infrastructure was used to deploy and verify SitePulse. The latest release deployed there was `ca5ce69` (the frontend dashboard), on 20 December 2026. The infrastructure was subsequently shut down to avoid ongoing costs. Terraform configuration and deployment documentation are retained to support future recreation. No SitePulse endpoint is currently running on AWS, and the dashboard is not accessible. The shutdown is not visible in GitHub and rests on my own account.
 - **Kubernetes:** The Kind environment is local and runs only when I start it.
 - **Not implemented:** user authentication, deleting monitors and incident history are documented as unavailable in the SitePulse client README. The application serves plain HTTP and has no login, which is why the Terraform configuration restricts access to an allow-list of source addresses.
 

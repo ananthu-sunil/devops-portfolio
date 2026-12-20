@@ -88,6 +88,8 @@ Where the repository records a symptom but not the investigation, the Investigat
 
 **Verification note.** The repository records that the user-creation SQL and migrations ran against a stock PostgreSQL 17.12 container with a non-superuser owner, and the URL-building command ran against a fake `aws`. Its README says the tunnel, the RDS `rds_superuser` master and the end-to-end procedure against real RDS were not verified at the time it was written.
 
+Later evidence resolves part of this. In the automated deployments of December 2026, the host script read the parameter, ran the migrations against the real RDS instance and passed the readiness check (`SELECT 1`), so an application database credential did work in practice. Still not evidenced: the tunnel session itself, which is not logged anywhere I inspected, and whether the seven-day master-password rotation ever occurred while the application was running. The environment ran for about nine days, so that was not observed.
+
 ## 5. Connecting to RDS over TLS with the pg driver
 
 **Status:** Fixed, documented, with a known gap.
@@ -102,7 +104,7 @@ Where the repository records a symptom but not the investigation, the Investigat
 
 **Lesson.** Connection-string options carry security semantics that vary by client library.
 
-**Known limitation.** The server certificate is not verified, so the connection is encrypted but not authenticated. The better follow-up, shipping the RDS CA bundle in the images and using `verify-full`, is documented and not done. The end-to-end result against real RDS is not recorded in the repository.
+**Known limitation.** The server certificate is not verified, so the connection is encrypted but not authenticated. The better follow-up, shipping the RDS CA bundle in the images and using `verify-full`, is documented and not done. The real deployments connected to RDS successfully (migrations ran and readiness passed), so the connection worked. The deployment logs do not show which options the stored URL contained, so I cannot confirm from evidence that it used exactly the settings above.
 
 ## 6. Migration ordering and an immutable Job under Helm and Argo CD
 
@@ -226,13 +228,23 @@ Where the repository records a symptom but not the investigation, the Investigat
 
 Collected in one place so claims can be checked.
 
-**Unverified in the repository's records**
+**Resolved by later evidence**
+
+| Area | Resolution |
+|---|---|
+| End-to-end run of the automated AWS deployment (OIDC role, SSM document, deploy job) | `docs/automated-deployment.md` says it had not run when written. The GitHub Actions history shows the `deploy` job succeeded in 13 runs, from 12 to 20 December 2026, including release `ca5ce69` with SSM status `Success`, exit code 0 and a passed readiness check. |
+| Real-instance test of the deployment scripts | Same runs. The scripts ran on the real instance against real SSM, Parameter Store and ECR. The reboot path is still not evidenced. |
+
+**Still unverified**
 
 | Area | Status |
 |---|---|
-| Slack delivery to a real workspace | Not recorded. Alertmanager was tested with a local stand-in HTTP receiver. |
-| Alertmanager and Grafana under Argo CD in a cluster | Not recorded. Tested with Docker. Prometheus and kube-state-metrics were tested under Argo CD. |
-| First end-to-end run of the automated AWS deployment (OIDC role, SSM document, deploy job) | `docs/automated-deployment.md` says it had not run when written. Later results are not in the repository. |
+| Slack delivery to a real workspace | Not verified. Alertmanager was tested with a local stand-in HTTP receiver. |
+| Alertmanager and Grafana under Argo CD in a cluster | Not verified. Tested with Docker. Prometheus and kube-state-metrics were tested under Argo CD. |
+| Browser check of the deployed dashboard on AWS | Done, but it rests on my account. No screenshot or log exists. The on-host readiness check is the only logged health evidence. |
+| Terraform apply and the AWS shutdown | Neither is visible in GitHub. The deployments show the infrastructure existed. The shutdown rests on my account, and no record of the runbook's post-shutdown checks is kept here. |
+| CloudWatch logs, alarms and dashboard at run time | Implemented and tested offline. No observation from the running environment was inspected. |
+| Reboot recovery of the database secret file (`sitepulse-database-secret.service`) | Tested only with fake binaries in CI. No real reboot is evidenced. |
 | Adopting a plain-manifest deployment into Argo CD | Documented procedure, not run. |
 | Argo CD tracking `main` | Tested against branches. |
 
@@ -256,7 +268,7 @@ I did not change any of these (documentation-only task) and I treated the implem
 |---|---|---|
 | Root README, "In Progress / Future" | Lists dashboards, alerting, CI/CD automation and production deployment as not done | All exist in the repository |
 | Root README, "Security Considerations" | Says running as non-root is a future hardening item | The server and worker Dockerfiles end with `USER sitepulse` |
-| `docs/automated-deployment.md` | Says the `deploy` job has never run and nothing was applied | Written before the work was run. It is a point-in-time statement |
+| `docs/automated-deployment.md` | Says the `deploy` job has never run and nothing was applied | Point-in-time statement, now superseded: the `deploy` job succeeded in 13 runs between 12 and 20 December 2026 |
 | `infra/terraform/README.md` | Opens by saying Terraform does not deploy the application and that the next milestone is deployment | Later sections and `github-deploy.tf` cover deployment automation |
 | `docs/automated-deployment.md` | Says Terraform has 15 tests | `infrastructure.tftest.hcl` contains 28 `run` blocks |
 | `docs/adr`, `docs/api`, `docs/diagrams`, `nginx/` | Empty placeholders | No content |
